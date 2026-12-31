@@ -1,0 +1,38 @@
+@baseUrl = http://localhost:8080
+@keyA = sk_local_merchantA_7Xq2mV9pL4rT8sW1nB6cZ3dF5gH0jK
+@keyB = sk_local_merchantB_9Rw4tY7uI2oP5aS8dF1gH3jK6lZ0xC
+
+### Create a payment (send twice: same response, Idempotent-Replayed: true)
+POST {{baseUrl}}/payments
+Authorization: Bearer {{keyA}}
+Idempotency-Key: order-1001
+Content-Type: application/json
+
+{"amountInCents": 1500, "currency": "BRL"}
+
+### Same key, different body: 422
+POST {{baseUrl}}/payments
+Authorization: Bearer {{keyA}}
+Idempotency-Key: order-1001
+Content-Type: application/json
+
+{"amountInCents": 9900, "currency": "BRL"}
+
+### Declined by risk: 201 with status DECLINED
+POST {{baseUrl}}/payments
+Authorization: Bearer {{keyA}}
+Idempotency-Key: order-1002
+Content-Type: application/json
+
+{"amountInCents": 600000, "currency": "BRL"}
+
+### List payments of store A
+GET {{baseUrl}}/payments?limit=10
+Authorization: Bearer {{keyA}}
+
+### Store B does not see store A's payments
+GET {{baseUrl}}/payments
+Authorization: Bearer {{keyB}}
+
+### Missing API key: 401
+GET {{baseUrl}}/payments
