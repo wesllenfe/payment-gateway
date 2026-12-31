@@ -134,7 +134,10 @@ exatos das regras de risco e a paginação sem repetir nem pular itens.
 - `EXPIRED` existe na máquina de estados, mas nada leva um pagamento a esse estado ainda.
 - As chaves de idempotência não expiram, e a tabela só cresce.
 - Uma requisição que espera pela mesma chave ocupa uma conexão do pool durante a espera
-  (até 2s).
+  (até 2s). O limite de 2s (`lock_timeout`) vale só para a espera pela chave, depois que a
+  requisição já tem uma conexão. A espera por uma conexão livre é limitada pelo
+  `connectionTimeout` do HikariCP (padrão de 30s, sem ajuste no projeto). Com o pool esgotado,
+  a requisição pode esperar mais de 2s e terminar em 500, e não em 409.
 - Sem webhooks, sem limite de requisições, sem TLS e sem métricas.
 - O teste de carga ainda não foi feito. Este README não traz números de desempenho.
 

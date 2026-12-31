@@ -30,7 +30,8 @@ há conflito. Se der rollback, o `INSERT` segue como se a linha nunca tivesse ex
 
 ## Decisão
 
-- Uma única transação, com `SET LOCAL lock_timeout = '2s'`:
+- Uma única transação, com `lock_timeout` de 2s válido só para ela (`set_config('lock_timeout',
+  '2000ms', true)`, equivalente a `SET LOCAL`):
   `INSERT INTO idempotency_keys ... ON CONFLICT DO NOTHING`, pagamento `PENDING`, evento,
   risco, transição com `WHERE status = 'PENDING'`, evento, resposta salva e `COMMIT`.
 - Se o `INSERT` não inserir linha (a outra transação confirmou): lê a linha confirmada e
@@ -46,6 +47,11 @@ há conflito. Se der rollback, o `INSERT` segue como se a linha nunca tivesse ex
 
 - Cada requisição concorrente segura uma conexão do pool enquanto espera. Com o pool padrão
   (10 conexões), uma rajada na mesma chave enfileira as demais requisições no pool.
+- O `lock_timeout` só começa a contar depois que a requisição já tem uma conexão: ele é
+  definido no primeiro comando da transação. A espera **por uma conexão livre** é limitada pelo
+  `connectionTimeout` do HikariCP (padrão de 30s, sem ajuste no projeto), não pelos 2s. Por isso
+  o tempo total de espera pode passar de 2s. E quando o pool se esgota, a requisição não recebe
+  409: a falha ao obter conexão não tem tratamento específico e cai no erro genérico (500).
 - O limite de 2s fica entre a experiência da loja e a ocupação do pool. Se a transação passar
   a chamar algo lento (o risco remoto da fase 2, por exemplo), este ADR precisa ser revisto.
 - As colunas de resposta aceitam `NULL` no esquema, porque são preenchidas no fim da mesma
