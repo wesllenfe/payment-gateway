@@ -2,6 +2,8 @@ package io.github.wesllenfe.paymentgateway.web;
 
 import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyInUseException;
 import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyReusedException;
+import io.github.wesllenfe.paymentgateway.payment.InvalidCursorException;
+import io.github.wesllenfe.paymentgateway.payment.PaymentNotFoundException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +35,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleKeyReused(IdempotencyKeyReusedException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
             "The Idempotency-Key was already used with a different request body.");
+    }
+
+    @ExceptionHandler(PaymentNotFoundException.class)
+    ProblemDetail handlePaymentNotFound(PaymentNotFoundException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Payment not found");
+    }
+
+    @ExceptionHandler(InvalidCursorException.class)
+    ProblemDetail handleInvalidCursor(InvalidCursorException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid pagination cursor");
     }
 
     @ExceptionHandler(Exception.class)
