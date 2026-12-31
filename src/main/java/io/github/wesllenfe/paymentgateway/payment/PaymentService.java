@@ -12,6 +12,9 @@ import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyReusedExcept
 import io.github.wesllenfe.paymentgateway.idempotency.RequestHasher;
 import io.github.wesllenfe.paymentgateway.idempotency.StoredIdempotencyKey;
 import io.github.wesllenfe.paymentgateway.merchant.AuthenticatedMerchant;
+import io.github.wesllenfe.paymentgateway.risk.RiskDecision;
+import io.github.wesllenfe.paymentgateway.risk.RiskEvaluator;
+import io.github.wesllenfe.paymentgateway.risk.RiskRequest;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -27,14 +30,17 @@ public class PaymentService {
     private final PaymentRepository payments;
     private final IdempotencyKeyRepository idempotencyKeys;
     private final RequestHasher requestHasher;
+    private final RiskEvaluator riskEvaluator;
     private final Clock clock;
     private final JsonMapper jsonMapper;
 
     public PaymentService(PaymentRepository payments, IdempotencyKeyRepository idempotencyKeys,
-                          RequestHasher requestHasher, Clock clock, JsonMapper jsonMapper) {
+                          RequestHasher requestHasher, RiskEvaluator riskEvaluator, Clock clock,
+                          JsonMapper jsonMapper) {
         this.payments = payments;
         this.idempotencyKeys = idempotencyKeys;
         this.requestHasher = requestHasher;
+        this.riskEvaluator = riskEvaluator;
         this.clock = clock;
         this.jsonMapper = jsonMapper;
     }
@@ -50,10 +56,15 @@ public class PaymentService {
             return replay(merchant, idempotencyKey, requestHash);
         }
 
-        Payment payment = Payment.pending(paymentId, merchant.id(), request.amountInCents(), request.currency(), now);
-        payments.insert(payment);
+        Payment pending = Payment.pending(paymentId, merchant.id(), request.amountInCents(), request.currency(), now);
+        payments.insert(pending);
 
-        String body = jsonMapper.writeValueAsString(PaymentResponse.from(payment));
+        RiskDecision decision = riskEvaluator.evaluate(
+            new RiskRequest(pending.amountInCents(), pending.currency(), pending.createdAt()));
+        PaymentStatus target = decision.approved() ? PaymentStatus.APPROVED : PaymentStatus.DECLINED;
+        Payment evaluated = payments.transitionFromPending(pending, target, decision.reasons(), now);
+
+        String body = jsonMapper.writeValueAsString(PaymentResponse.from(evaluated));
         idempotencyKeys.saveResponse(merchant.id(), idempotencyKey, HttpStatus.CREATED.value(), body);
         return new PaymentResult(paymentId, HttpStatus.CREATED.value(), body, false);
     }

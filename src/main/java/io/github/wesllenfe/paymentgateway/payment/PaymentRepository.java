@@ -3,6 +3,7 @@ package io.github.wesllenfe.paymentgateway.payment;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Set;
 import java.util.UUID;
 
 import io.github.wesllenfe.paymentgateway.risk.DeclineReason;
@@ -35,6 +36,26 @@ public class PaymentRepository {
             .param("updatedAt", toTimestamp(payment.updatedAt()))
             .update();
         insertEvent(payment.id(), null, payment.status(), payment.createdAt());
+    }
+
+    public Payment transitionFromPending(Payment payment, PaymentStatus to, Set<DeclineReason> reasons, Instant at) {
+        PaymentStatus target = PaymentStatus.PENDING.transitionTo(to);
+        int updated = jdbc.sql("""
+                UPDATE payments
+                SET status = :status, decline_reasons = :reasons, updated_at = :at
+                WHERE id = :id AND status = 'PENDING'
+                """)
+            .param("status", target.name())
+            .param("reasons", reasons.stream().map(DeclineReason::name).sorted().toArray(String[]::new))
+            .param("at", toTimestamp(at))
+            .param("id", payment.id())
+            .update();
+        if (updated != 1) {
+            throw new PaymentNotPendingException(payment.id());
+        }
+        insertEvent(payment.id(), PaymentStatus.PENDING, target, at);
+        return new Payment(payment.id(), payment.merchantId(), payment.amountInCents(), payment.currency(), target,
+            reasons, payment.createdAt(), at);
     }
 
     private void insertEvent(UUID paymentId, PaymentStatus from, PaymentStatus to, Instant at) {
