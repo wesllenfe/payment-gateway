@@ -1,6 +1,7 @@
 package io.github.wesllenfe.paymentgateway.web;
 
 import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyInUseException;
+import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyReusedException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT)
             .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
             .body(problem);
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    ProblemDetail handleKeyReused(IdempotencyKeyReusedException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+            "The Idempotency-Key was already used with a different request body.");
     }
 
     @ExceptionHandler(Exception.class)

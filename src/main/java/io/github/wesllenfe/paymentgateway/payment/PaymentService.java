@@ -1,5 +1,6 @@
 package io.github.wesllenfe.paymentgateway.payment;
 
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -7,6 +8,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyRepository;
+import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyReusedException;
 import io.github.wesllenfe.paymentgateway.idempotency.RequestHasher;
 import io.github.wesllenfe.paymentgateway.idempotency.StoredIdempotencyKey;
 import io.github.wesllenfe.paymentgateway.merchant.AuthenticatedMerchant;
@@ -45,7 +47,7 @@ public class PaymentService {
         byte[] requestHash = requestHasher.hash(request);
 
         if (!idempotencyKeys.reserve(merchant.id(), idempotencyKey, requestHash, paymentId, now)) {
-            return replay(merchant, idempotencyKey);
+            return replay(merchant, idempotencyKey, requestHash);
         }
 
         Payment payment = Payment.pending(paymentId, merchant.id(), request.amountInCents(), request.currency(), now);
@@ -56,11 +58,14 @@ public class PaymentService {
         return new PaymentResult(paymentId, HttpStatus.CREATED.value(), body, false);
     }
 
-    private PaymentResult replay(AuthenticatedMerchant merchant, String idempotencyKey) {
+    private PaymentResult replay(AuthenticatedMerchant merchant, String idempotencyKey, byte[] requestHash) {
         StoredIdempotencyKey stored = idempotencyKeys.find(merchant.id(), idempotencyKey)
             .filter(StoredIdempotencyKey::hasResponse)
             .orElseThrow(() -> new IllegalStateException(
                 "Idempotency key conflicted but no committed response was found"));
+        if (!MessageDigest.isEqual(stored.requestHash(), requestHash)) {
+            throw new IdempotencyKeyReusedException(idempotencyKey);
+        }
         return new PaymentResult(stored.paymentId(), stored.responseStatus(), stored.responseBody(), true);
     }
 }

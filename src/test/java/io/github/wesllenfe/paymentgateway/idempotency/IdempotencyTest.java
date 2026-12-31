@@ -24,6 +24,8 @@ import io.github.wesllenfe.paymentgateway.HttpIntegrationTest;
 import io.github.wesllenfe.paymentgateway.payment.CreatePaymentRequest;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class IdempotencyTest extends HttpIntegrationTest {
@@ -55,6 +57,40 @@ class IdempotencyTest extends HttpIntegrationTest {
         assertThat(second.body()).isEqualTo(first.body());
         assertThat(second.headers().firstValue("Location")).isEqualTo(first.headers().firstValue("Location"));
         assertThat(countPayments(merchant)).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"amountInCents\": 1501, \"currency\": \"BRL\"}",
+        "{\"amountInCents\": 1500, \"currency\": \"USD\"}"
+    })
+    void rejectsSameKeyWithDifferentBody(String differentBody) {
+        TestMerchant merchant = createMerchant();
+        String key = UUID.randomUUID().toString();
+        HttpResponse<String> first = send(createPaymentRequest(merchant, key, BODY));
+
+        HttpResponse<String> second = send(createPaymentRequest(merchant, key, differentBody));
+
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(second.statusCode()).isEqualTo(422);
+        assertThat(second.headers().firstValue("Content-Type")).hasValueSatisfying(
+            type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(countPayments(merchant)).isEqualTo(1);
+        assertThat(savedResponseBody(merchant)).isEqualTo(first.body());
+    }
+
+    @Test
+    void treatsReformattedBodyWithSameValuesAsSameRequest() {
+        TestMerchant merchant = createMerchant();
+        String key = UUID.randomUUID().toString();
+        HttpResponse<String> first = send(createPaymentRequest(merchant, key, BODY));
+
+        HttpResponse<String> second = send(createPaymentRequest(merchant, key,
+            "{ \"currency\" : \"BRL\",\n  \"amountInCents\" : 1500 }"));
+
+        assertThat(second.statusCode()).isEqualTo(201);
+        assertThat(second.headers().firstValue("Idempotent-Replayed")).contains("true");
+        assertThat(second.body()).isEqualTo(first.body());
     }
 
     @Test
