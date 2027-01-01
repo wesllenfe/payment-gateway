@@ -1,0 +1,7 @@
+{
+  "eventId": "bdf84b08-4f4a-313d-a76d-475be20c9ce8",
+  "causationId": "7d7c1f0e-3c1a-4d8e-9a57-2f6f0f5d9b11",
+  "paymentId": "0b6a2a52-8f1e-4f55-9d7f-55a0c3b1f0c2",
+  "decision": "DECLINED",
+  "reasons": ["CURRENCY_NOT_SUPPORTED"]
+}

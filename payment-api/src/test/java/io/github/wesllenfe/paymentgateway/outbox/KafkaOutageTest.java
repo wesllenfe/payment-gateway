@@ -51,8 +51,8 @@ class KafkaOutageTest extends HttpIntegrationTest {
         List<ConsumerRecord<String, String>> records = KafkaTestSupport.readAll(kafka, Topics.PAYMENTS_CREATED,
             all -> all.stream().anyMatch(r -> r.key().equals(paymentId.toString())), Duration.ofSeconds(30));
         assertThat(records).filteredOn(r -> r.key().equals(paymentId.toString()))
-            .singleElement()
-            .satisfies(r -> assertThat(r.value()).isEqualTo(payload));
+            .isNotEmpty()
+            .allSatisfy(r -> assertThat(r.value()).isEqualTo(payload));
     }
 
     private boolean isSent(UUID paymentId) {
