@@ -62,6 +62,7 @@ final class SystemUnderTest {
             "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers()),
             "Started PaymentGatewayApplication", workDirectory);
         riskService = new ServiceProcess("risk-service", Path.of(System.getProperty("riskServiceJar")), List.of(
+            "--server.port=" + freePort(),
             "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers()),
             "Started RiskServiceApplication", workDirectory);
         paymentApi.start();

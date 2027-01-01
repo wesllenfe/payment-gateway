@@ -33,7 +33,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 2
+        size: 3
 
 payment-gateway:
   kafka:
@@ -45,6 +45,13 @@ payment-gateway:
     batch-size: 20
     poll-interval: 500ms
     send-timeout: 15s
+  metrics:
+    consumer-lag:
+      interval: 5s
+      timeout: 3s
+      groups:
+        payment-api: risk.decisions.v1
+        risk-service: payments.created.v1
   expiration:
     pending-timeout: 5m
     poll-interval: 10s
