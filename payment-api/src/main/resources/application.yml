@@ -7,3 +7,25 @@ spring:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB}
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        linger.ms: 5
+        delivery.timeout.ms: 10000
+  task:
+    scheduling:
+      pool:
+        size: 2
+
+payment-gateway:
+  outbox:
+    batch-size: 20
+    poll-interval: 500ms
+    send-timeout: 15s

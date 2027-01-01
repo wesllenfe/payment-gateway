@@ -62,7 +62,7 @@ class PaymentApiTest extends HttpIntegrationTest {
 
         JsonNode event = jsonMapper.readTree(jdbc.sql("""
                 SELECT payload::text FROM outbox_events
-                WHERE aggregate_id = :id AND topic = 'payments.created.v1' AND sent_at IS NULL
+                WHERE aggregate_id = :id AND topic = 'payments.created.v1'
                 """).param("id", paymentId).query(String.class).single());
         assertThat(event.get("paymentId").asString()).isEqualTo(paymentId.toString());
         assertThat(event.get("amountInCents").asLong()).isEqualTo(amount);
