@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import io.github.wesllenfe.paymentgateway.risk.DeclineReason;
 
 public record PaymentResponse(
     UUID id,

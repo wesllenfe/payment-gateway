@@ -126,9 +126,11 @@ class IdempotencyTest extends HttpIntegrationTest {
         UUID paymentId = UUID.fromString(json(responses.getFirst()).get("id").asString());
         assertThat(countPayments(merchant)).isEqualTo(1);
         assertThat(paymentIds(merchant)).containsExactly(paymentId);
-        assertThat(countEvents(paymentId)).isEqualTo(2);
+        assertThat(countEvents(paymentId)).isEqualTo(1);
         assertThat(countKeys(merchant)).isEqualTo(1);
         assertThat(savedResponseBody(merchant)).isEqualTo(responses.getFirst().body());
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox_events WHERE aggregate_id = :id")
+            .param("id", paymentId).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

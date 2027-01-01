@@ -14,7 +14,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 
 import io.github.wesllenfe.paymentgateway.HttpIntegrationTest;
-import io.github.wesllenfe.paymentgateway.risk.DeclineReason;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -36,20 +36,20 @@ class PaymentApiTest extends HttpIntegrationTest {
             type -> assertThat(type).startsWith("application/json"));
         assertThat(body.get("amountInCents").asLong()).isEqualTo(1500);
         assertThat(body.get("currency").asString()).isEqualTo("BRL");
-        assertThat(body.get("status").asString()).isEqualTo("APPROVED");
+        assertThat(body.get("status").asString()).isEqualTo("PENDING");
         assertThat(body.get("declineReasons").isEmpty()).isTrue();
         assertThat(Instant.parse(body.get("createdAt").asString())).isNotNull();
         assertThat(countPayments(merchant)).isEqualTo(1);
         assertThat(eventTransitions(UUID.fromString(body.get("id").asString())))
-            .containsExactly("null->PENDING", "PENDING->APPROVED");
+            .containsExactly("null->PENDING");
     }
 
     @ParameterizedTest
     @CsvSource({
-        "1500,   USD, CURRENCY_NOT_SUPPORTED",
-        "500001, BRL, AMOUNT_ABOVE_LIMIT"
+        "1500,   USD",
+        "500001, BRL"
     })
-    void returnsCreatedWithDeclinedStatusAndReasons(long amount, String currency, String reason) {
+    void leavesRiskToTheRiskServiceAndWritesPaymentCreatedToTheOutbox(long amount, String currency) {
         TestMerchant merchant = createMerchant();
         String body = "{\"amountInCents\": " + amount + ", \"currency\": \"" + currency + "\"}";
 
@@ -57,13 +57,21 @@ class PaymentApiTest extends HttpIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(201);
         JsonNode json = json(response);
-        assertThat(json.get("status").asString()).isEqualTo("DECLINED");
-        assertThat(json.get("declineReasons").get(0).asString()).isEqualTo(reason);
-        assertThat(json.get("declineReasons").size()).isEqualTo(1);
-        assertThat(eventTransitions(UUID.fromString(json.get("id").asString())))
-            .containsExactly("null->PENDING", "PENDING->DECLINED");
-        assertThat(jdbc.sql("SELECT array_to_string(decline_reasons, ',') FROM payments WHERE merchant_id = :id")
-            .param("id", merchant.id()).query(String.class).single()).isEqualTo(reason);
+        assertThat(json.get("status").asString()).isEqualTo("PENDING");
+        UUID paymentId = UUID.fromString(json.get("id").asString());
+
+        JsonNode event = jsonMapper.readTree(jdbc.sql("""
+                SELECT payload::text FROM outbox_events
+                WHERE aggregate_id = :id AND topic = 'payments.created.v1' AND sent_at IS NULL
+                """).param("id", paymentId).query(String.class).single());
+        assertThat(event.get("paymentId").asString()).isEqualTo(paymentId.toString());
+        assertThat(event.get("amountInCents").asLong()).isEqualTo(amount);
+        assertThat(event.get("currency").asString()).isEqualTo(currency);
+        assertThat(Instant.parse(event.get("createdAt").asString()))
+            .isEqualTo(Instant.parse(json.get("createdAt").asString()));
+        assertThat(jdbc.sql("SELECT event_id FROM outbox_events WHERE aggregate_id = :id")
+            .param("id", paymentId).query(UUID.class).single())
+            .isEqualTo(UUID.fromString(event.get("eventId").asString()));
     }
 
     @ParameterizedTest

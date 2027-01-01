@@ -7,14 +7,14 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
+import io.github.wesllenfe.paymentgateway.events.PaymentCreatedEvent;
+import io.github.wesllenfe.paymentgateway.events.Topics;
 import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyRepository;
 import io.github.wesllenfe.paymentgateway.idempotency.IdempotencyKeyReusedException;
 import io.github.wesllenfe.paymentgateway.idempotency.RequestHasher;
 import io.github.wesllenfe.paymentgateway.idempotency.StoredIdempotencyKey;
 import io.github.wesllenfe.paymentgateway.merchant.AuthenticatedMerchant;
-import io.github.wesllenfe.paymentgateway.risk.RiskDecision;
-import io.github.wesllenfe.paymentgateway.risk.RiskEvaluator;
-import io.github.wesllenfe.paymentgateway.risk.RiskRequest;
+import io.github.wesllenfe.paymentgateway.outbox.OutboxRepository;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,17 +30,17 @@ public class PaymentService {
     private final PaymentRepository payments;
     private final IdempotencyKeyRepository idempotencyKeys;
     private final RequestHasher requestHasher;
-    private final RiskEvaluator riskEvaluator;
+    private final OutboxRepository outbox;
     private final Clock clock;
     private final JsonMapper jsonMapper;
 
     public PaymentService(PaymentRepository payments, IdempotencyKeyRepository idempotencyKeys,
-                          RequestHasher requestHasher, RiskEvaluator riskEvaluator, Clock clock,
+                          RequestHasher requestHasher, OutboxRepository outbox, Clock clock,
                           JsonMapper jsonMapper) {
         this.payments = payments;
         this.idempotencyKeys = idempotencyKeys;
         this.requestHasher = requestHasher;
-        this.riskEvaluator = riskEvaluator;
+        this.outbox = outbox;
         this.clock = clock;
         this.jsonMapper = jsonMapper;
     }
@@ -59,12 +59,11 @@ public class PaymentService {
         Payment pending = Payment.pending(paymentId, merchant.id(), request.amountInCents(), request.currency(), now);
         payments.insert(pending);
 
-        RiskDecision decision = riskEvaluator.evaluate(
-            new RiskRequest(pending.amountInCents(), pending.currency(), pending.createdAt()));
-        PaymentStatus target = decision.approved() ? PaymentStatus.APPROVED : PaymentStatus.DECLINED;
-        Payment evaluated = payments.transitionFromPending(pending, target, decision.reasons(), now);
+        PaymentCreatedEvent event = new PaymentCreatedEvent(UUID.randomUUID(), paymentId,
+            pending.amountInCents(), pending.currency(), pending.createdAt());
+        outbox.append(event.eventId(), paymentId, Topics.PAYMENTS_CREATED, jsonMapper.writeValueAsString(event), now);
 
-        String body = jsonMapper.writeValueAsString(PaymentResponse.from(evaluated));
+        String body = jsonMapper.writeValueAsString(PaymentResponse.from(pending));
         idempotencyKeys.saveResponse(merchant.id(), idempotencyKey, HttpStatus.CREATED.value(), body);
         return new PaymentResult(paymentId, HttpStatus.CREATED.value(), body, false);
     }

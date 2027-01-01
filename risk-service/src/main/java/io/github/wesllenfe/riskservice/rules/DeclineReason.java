@@ -1,4 +1,4 @@
-package io.github.wesllenfe.paymentgateway.risk;
+package io.github.wesllenfe.riskservice.rules;
 
 public enum DeclineReason {
     CURRENCY_NOT_SUPPORTED,

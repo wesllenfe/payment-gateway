@@ -1,4 +1,4 @@
-package io.github.wesllenfe.paymentgateway.risk;
+package io.github.wesllenfe.riskservice.rules;
 
 import java.util.Objects;
 import java.util.Optional;

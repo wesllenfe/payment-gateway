@@ -1,6 +1,6 @@
-package io.github.wesllenfe.paymentgateway.risk;
+package io.github.wesllenfe.riskservice.rules;
 
-import static io.github.wesllenfe.paymentgateway.risk.DeclineReason.NIGHT_AMOUNT_ABOVE_LIMIT;
+import static io.github.wesllenfe.riskservice.rules.DeclineReason.NIGHT_AMOUNT_ABOVE_LIMIT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
