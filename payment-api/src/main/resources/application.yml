@@ -45,3 +45,7 @@ payment-gateway:
     batch-size: 20
     poll-interval: 500ms
     send-timeout: 15s
+  expiration:
+    pending-timeout: 5m
+    poll-interval: 10s
+    batch-size: 100
