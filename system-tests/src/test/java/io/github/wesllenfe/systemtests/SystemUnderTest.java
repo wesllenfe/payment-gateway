@@ -93,7 +93,17 @@ final class SystemUnderTest {
 
     static HttpResponse<String> createPayment(String apiKey, String idempotencyKey, long amountInCents,
                                               String currency) throws IOException, InterruptedException {
-        return HTTP.send(HttpRequest.newBuilder(URI.create(baseUrl() + "/payments"))
+        return createPayment(apiKey, idempotencyKey, amountInCents, currency, null);
+    }
+
+    static HttpResponse<String> createPayment(String apiKey, String idempotencyKey, long amountInCents,
+                                              String currency, String traceParent)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl() + "/payments"));
+        if (traceParent != null) {
+            request.header("traceparent", traceParent);
+        }
+        return HTTP.send(request
                 .timeout(Duration.ofSeconds(30))
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Idempotency-Key", idempotencyKey)

@@ -15,6 +15,7 @@ import io.github.wesllenfe.paymentgateway.idempotency.RequestHasher;
 import io.github.wesllenfe.paymentgateway.idempotency.StoredIdempotencyKey;
 import io.github.wesllenfe.paymentgateway.merchant.AuthenticatedMerchant;
 import io.github.wesllenfe.paymentgateway.outbox.OutboxRepository;
+import io.github.wesllenfe.paymentgateway.tracing.TraceContext;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -33,16 +34,18 @@ public class PaymentService {
     private final OutboxRepository outbox;
     private final Clock clock;
     private final JsonMapper jsonMapper;
+    private final TraceContext traceContext;
 
     public PaymentService(PaymentRepository payments, IdempotencyKeyRepository idempotencyKeys,
                           RequestHasher requestHasher, OutboxRepository outbox, Clock clock,
-                          JsonMapper jsonMapper) {
+                          JsonMapper jsonMapper, TraceContext traceContext) {
         this.payments = payments;
         this.idempotencyKeys = idempotencyKeys;
         this.requestHasher = requestHasher;
         this.outbox = outbox;
         this.clock = clock;
         this.jsonMapper = jsonMapper;
+        this.traceContext = traceContext;
     }
 
     @Transactional
@@ -61,7 +64,8 @@ public class PaymentService {
 
         PaymentCreatedEvent event = new PaymentCreatedEvent(UUID.randomUUID(), paymentId,
             pending.amountInCents(), pending.currency(), pending.createdAt());
-        outbox.append(event.eventId(), paymentId, Topics.PAYMENTS_CREATED, jsonMapper.writeValueAsString(event), now);
+        outbox.append(event.eventId(), paymentId, Topics.PAYMENTS_CREATED, jsonMapper.writeValueAsString(event), now,
+            traceContext.currentTraceParent());
 
         String body = jsonMapper.writeValueAsString(PaymentResponse.from(pending));
         idempotencyKeys.saveResponse(merchant.id(), idempotencyKey, HttpStatus.CREATED.value(), body);

@@ -7,6 +7,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import io.github.wesllenfe.paymentgateway.tracing.TraceContext;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -23,14 +25,16 @@ public class OutboxRelay {
     private final TransactionTemplate transaction;
     private final OutboxProperties properties;
     private final Clock clock;
+    private final TraceContext traceContext;
 
     public OutboxRelay(OutboxRepository outbox, KafkaTemplate<String, String> kafka, TransactionTemplate transaction,
-                       OutboxProperties properties, Clock clock) {
+                       OutboxProperties properties, Clock clock, TraceContext traceContext) {
         this.outbox = outbox;
         this.kafka = kafka;
         this.transaction = transaction;
         this.properties = properties;
         this.clock = clock;
+        this.traceContext = traceContext;
     }
 
     public void relay() {
@@ -44,7 +48,7 @@ public class OutboxRelay {
             List<OutboxEvent> batch = outbox.lockUnsent(properties.batchSize());
             List<Long> sent = new ArrayList<>(batch.size());
             for (OutboxEvent event : batch) {
-                if (!send(event)) {
+                if (!traceContext.inChildSpan(event.traceParent(), "outbox publish", () -> send(event))) {
                     break;
                 }
                 sent.add(event.position());

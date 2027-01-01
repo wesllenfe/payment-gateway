@@ -45,7 +45,7 @@ class TransactionRollbackTest extends HttpIntegrationTest {
         assertThat(json(response).get("detail").asString()).isEqualTo("Unexpected error");
         verify(idempotencyKeys).reserve(any(), any(), any(), any(), any());
         verify(payments).insert(any());
-        verify(outbox).append(any(), any(), any(), any(), any());
+        verify(outbox).append(any(), any(), any(), any(), any(), any());
         assertThat(count("SELECT count(*) FROM payments WHERE merchant_id = :id", merchant)).isZero();
         assertThat(count("""
                 SELECT count(*) FROM payment_events e JOIN payments p ON p.id = e.payment_id
