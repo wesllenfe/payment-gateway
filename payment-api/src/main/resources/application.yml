@@ -60,6 +60,11 @@ payment-gateway:
     poll-interval: 10s
     batch-size: 100
 
+server:
+  tomcat:
+    mbeanregistry:
+      enabled: true
+
 management:
   tracing:
     sampling:
