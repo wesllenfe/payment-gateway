@@ -21,7 +21,7 @@ Pré-requisitos: JDK 21 no `JAVA_HOME` e Docker em execução.
 ```bash
 cp .env.example .env              # troque POSTGRES_PASSWORD antes de subir pela primeira vez
 docker compose up -d --wait
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw -pl payment-api spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 No PowerShell, use `Copy-Item .env.example .env` e `.\mvnw.cmd` no lugar de `./mvnw`.
