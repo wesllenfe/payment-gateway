@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: payment-gateway
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: payment-api
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        max.poll.interval.ms: 300000
+    listener:
+      ack-mode: record
+      concurrency: 3
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        linger.ms: 5
+        delivery.timeout.ms: 10000
+  task:
+    scheduling:
+      pool:
+        size: 2
+
+payment-gateway:
+  kafka:
+    retry:
+      initial-interval: 500ms
+      multiplier: 2.0
+      max-interval: 30s
+  outbox:
+    batch-size: 20
+    poll-interval: 500ms
+    send-timeout: 15s
+  expiration:
+    pending-timeout: 5m
+    poll-interval: 10s
+    batch-size: 100
