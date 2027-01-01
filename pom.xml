@@ -19,5 +19,6 @@
 	<modules>
 		<module>payment-api</module>
 		<module>risk-service</module>
+		<module>system-tests</module>
 	</modules>
 </project>
