@@ -65,6 +65,13 @@ public class PaymentRepository {
             reasons, payment.createdAt(), at);
     }
 
+    public Optional<Payment> findByIdForUpdate(UUID id) {
+        return jdbc.sql(SELECT_PAYMENT + " WHERE id = :id FOR UPDATE")
+            .param("id", id)
+            .query(PaymentRepository::mapPayment)
+            .optional();
+    }
+
     public Optional<Payment> findByIdAndMerchant(UUID id, UUID merchantId) {
         return jdbc.sql(SELECT_PAYMENT + " WHERE id = :id AND merchant_id = :merchantId")
             .param("id", id)
