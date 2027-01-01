@@ -36,7 +36,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 3
+        size: 4
 
 payment-gateway:
   kafka:
@@ -66,6 +66,10 @@ server:
       enabled: true
 
 management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}

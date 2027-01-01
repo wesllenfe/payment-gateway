@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 import io.github.wesllenfe.paymentgateway.HttpIntegrationTest;
 import io.github.wesllenfe.paymentgateway.KafkaTestSupport;
 import io.github.wesllenfe.paymentgateway.PrometheusScrape;
+import io.github.wesllenfe.paymentgateway.metrics.OutboxMetrics;
 import io.github.wesllenfe.paymentgateway.SharedContainers;
 import io.github.wesllenfe.paymentgateway.events.Topics;
 
@@ -36,6 +37,9 @@ class OutboxRelayTest extends HttpIntegrationTest {
 
     @Autowired
     OutboxRelay relay;
+
+    @Autowired
+    OutboxMetrics outboxMetrics;
 
     KafkaContainer kafka = SharedContainers.kafka();
 
@@ -133,12 +137,14 @@ class OutboxRelayTest extends HttpIntegrationTest {
         createPayment(merchant);
         createPayment(merchant);
 
+        outboxMetrics.refresh();
         PrometheusScrape pending = scrape();
         assertThat(pending.valueOrZero("payments_outbox_pending", Map.of())).isEqualTo(2);
         assertThat(pending.valueOrZero("payments_outbox_oldest_pending_age_seconds", Map.of())).isGreaterThan(0);
 
         relay.relay();
 
+        outboxMetrics.refresh();
         PrometheusScrape published = scrape();
         assertThat(published.valueOrZero("payments_outbox_pending", Map.of())).isZero();
         assertThat(published.valueOrZero("payments_outbox_oldest_pending_age_seconds", Map.of())).isZero();

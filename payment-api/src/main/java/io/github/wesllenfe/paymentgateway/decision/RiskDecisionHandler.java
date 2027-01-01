@@ -18,6 +18,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class RiskDecisionHandler {
@@ -52,11 +54,17 @@ public class RiskDecisionHandler {
         if (payment.status() == PaymentStatus.PENDING) {
             payments.transitionFromPending(payment, decision.targetStatus(), decision.declineReasons(), now);
             outcome = ProcessingOutcome.APPLIED;
-            Timer.builder("payments.decision.latency")
-                .description("Time from payment creation to the applied risk decision")
+            Timer timer = Timer.builder("payments.decision.latency")
+                .description("Time from payment creation to the commit of the applied risk decision")
                 .tag("status", decision.targetStatus().name())
-                .register(registry)
-                .record(Duration.between(payment.createdAt(), now));
+                .register(registry);
+            Instant createdAt = payment.createdAt();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    timer.record(Duration.between(createdAt, clock.instant()));
+                }
+            });
             log.info("Applied {} decision {} to payment {}", decision.decision(), decision.eventId(), payment.id());
         } else {
             log.warn("Ignoring late risk decision {} ({}) for payment {} already {}", decision.eventId(),

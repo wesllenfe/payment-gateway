@@ -1,0 +1,10 @@
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - track_commit_timestamp=on
+      - -c
+      - track_io_timing=on
+      - -c
+      - track_wal_io_timing=on

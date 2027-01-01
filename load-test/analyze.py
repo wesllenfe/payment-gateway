@@ -5,6 +5,8 @@
 
 Buckets are 5 seconds long, counted from the start of the measured k6 run. A request belongs to
 the bucket in which k6 recorded its sample; a payment belongs to the bucket of its created_at.
+The decision time ends at the commit of the decision (pg_xact_commit_timestamp), not at the
+application clock before the commit, so batching commits cannot hide the wait for the disk.
 
 Degradation is defined before measuring: for 30 seconds in a row (6 buckets), any of
   - p95 of POST /payments above 500 ms,
@@ -147,6 +149,15 @@ def analyze_run(run):
             "violates": reasons,
         })
 
+    first_by_criterion = {}
+    for criterion in ("post_p95", "failures", "decision_p95"):
+        run_length = 0
+        for index, row in enumerate(rows):
+            run_length = run_length + 1 if criterion in row["violates"] else 0
+            if run_length == WINDOW_BUCKETS:
+                first_by_criterion[criterion] = rows[index - WINDOW_BUCKETS + 1]["target_rate"]
+                break
+
     degradation = None
     streak = 0
     for index, row in enumerate(rows):
@@ -183,6 +194,7 @@ def analyze_run(run):
         "dropped_iterations": dropped_total,
         "dropped_iterations_before_degradation": dropped_before,
         "degradation": degradation,
+        "first_sustained_violation_by_criterion": first_by_criterion,
         "valid_as_system_limit": dropped_before == 0,
         "drain_seconds": timing.get("drain_seconds"),
         "k6_exit_code": timing.get("k6_exit_code"),

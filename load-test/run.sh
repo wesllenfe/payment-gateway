@@ -44,7 +44,7 @@ set -a
 . "$ROOT/.env.example"
 set +a
 export MSYS_NO_PATHCONV=1
-compose() { docker compose -p "$PROJECT" -f "$ROOT/compose.yaml" --env-file "$ROOT/.env.example" --profile observability "$@"; }
+compose() { docker compose -p "$PROJECT" -f "$ROOT/compose.yaml" -f "$ROOT/load-test/compose.load.yaml" --env-file "$ROOT/.env.example" --profile observability "$@"; }
 psql_at() { docker exec "$PROJECT-postgres-1" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F, -c "$1"; }
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 now_ms() { python -c 'import time; print(int(time.time() * 1000))'; }
@@ -86,6 +86,7 @@ bash "$ROOT/load-test/environment.sh" > "$OUT/environment.txt" 2>&1 || true
   echo "k6_version: $("$K6_BIN" version 2>&1 | head -n 1)"
   echo "java_version: $("$JAVA_BIN" -version 2>&1 | head -n 1)"
   echo "jvm_command_line_flags: $("$JAVA_BIN" $JVM_FLAGS -XX:+PrintCommandLineFlags -version 2>&1 | head -n 1)"
+  echo "postgres_settings: $(tr '\n' ' ' < "$ROOT/load-test/compose.load.yaml" | tr -s ' ')"
   echo "images: $(grep -E '^\s+image:' "$ROOT/compose.yaml" | awk '{print $2}' | tr '\n' ' ')"
 } > "$OUT/config.txt"
 
@@ -138,6 +139,13 @@ K6_COMMAND=("$K6_BIN" run --no-color -e API_KEY="$MERCHANT_A_KEY" -e RUN_ID="$(b
 echo "k6_command: ${K6_COMMAND[*]} load-test/scenarios/$SCENARIO.js (plus scenario variables above)" >> "$OUT/config.txt"
 export K6_CSV_TIME_FORMAT=unix_milli
 sleep 5
+pg_stats() {
+  psql_at "SELECT 'wal', backend_type, context, writes, write_time, fsyncs, fsync_time FROM pg_stat_io WHERE object = 'wal'
+           UNION ALL
+           SELECT 'database', datname, '', xact_commit, xact_rollback, blks_read, blks_hit FROM pg_stat_database
+           WHERE datname = current_database()" > "$1"
+}
+pg_stats "$OUT/pg-stats-start.csv"
 log "measured run"
 START_MS=$(now_ms)
 set +e
@@ -146,6 +154,7 @@ K6_EXIT=$?
 set -e
 END_MS=$(now_ms)
 log "k6 finished with exit code $K6_EXIT"
+pg_stats "$OUT/pg-stats-end.csv"
 DRAIN=$(drain)
 DRAINED_MS=$(now_ms)
 log "pipeline drained after ${DRAIN}s"
@@ -168,7 +177,8 @@ psql_at "SELECT outcome, count(*) FROM processed_events GROUP BY outcome ORDER B
 docker exec "$PROJECT-postgres-1" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "COPY (
     SELECT floor(extract(epoch FROM p.created_at) * 1000)::bigint AS created_ms,
            p.status,
-           floor(extract(epoch FROM e.created_at) * 1000)::bigint AS decided_ms
+           floor(extract(epoch FROM pg_xact_commit_timestamp(e.xmin)) * 1000)::bigint AS decided_ms,
+           floor(extract(epoch FROM e.created_at) * 1000)::bigint AS decided_app_ms
     FROM payments p
     LEFT JOIN payment_events e ON e.payment_id = p.id AND e.from_status = 'PENDING'
     WHERE p.merchant_id = $MERCHANT_A
