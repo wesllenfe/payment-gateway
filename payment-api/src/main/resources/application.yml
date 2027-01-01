@@ -49,3 +49,14 @@ payment-gateway:
     pending-timeout: 5m
     poll-interval: 10s
     batch-size: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        payments.decision.latency: true

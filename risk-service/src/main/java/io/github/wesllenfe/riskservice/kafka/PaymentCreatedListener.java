@@ -9,6 +9,9 @@ import io.github.wesllenfe.riskservice.events.Topics;
 import io.github.wesllenfe.riskservice.rules.RiskEvaluator;
 import io.github.wesllenfe.riskservice.rules.RiskRequest;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,13 +31,15 @@ class PaymentCreatedListener {
     private final KafkaTemplate<String, String> kafka;
     private final JsonMapper jsonMapper;
     private final RiskServiceProperties properties;
+    private final MeterRegistry registry;
 
     PaymentCreatedListener(RiskEvaluator riskEvaluator, KafkaTemplate<String, String> kafka, JsonMapper jsonMapper,
-                           RiskServiceProperties properties) {
+                           RiskServiceProperties properties, MeterRegistry registry) {
         this.riskEvaluator = riskEvaluator;
         this.kafka = kafka;
         this.jsonMapper = jsonMapper;
         this.properties = properties;
+        this.registry = registry;
     }
 
     @KafkaListener(topics = Topics.PAYMENTS_CREATED)
@@ -44,6 +49,11 @@ class PaymentCreatedListener {
             new RiskRequest(event.amountInCents(), event.currency(), event.createdAt())));
         kafka.send(Topics.RISK_DECISIONS, event.paymentId().toString(), jsonMapper.writeValueAsString(decision))
             .get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        Counter.builder("risk.decisions")
+            .description("Risk decisions published, by decision")
+            .tag("decision", decision.decision().name())
+            .register(registry)
+            .increment();
         log.info("Published {} decision {} for payment {}", decision.decision(), decision.eventId(),
             decision.paymentId());
     }

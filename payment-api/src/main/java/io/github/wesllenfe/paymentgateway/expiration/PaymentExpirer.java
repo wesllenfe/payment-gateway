@@ -6,6 +6,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -20,11 +23,15 @@ public class PaymentExpirer {
     private final JdbcClient jdbc;
     private final ExpirationProperties properties;
     private final Clock clock;
+    private final Counter expiredPayments;
 
-    public PaymentExpirer(JdbcClient jdbc, ExpirationProperties properties, Clock clock) {
+    public PaymentExpirer(JdbcClient jdbc, ExpirationProperties properties, Clock clock, MeterRegistry registry) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.clock = clock;
+        this.expiredPayments = Counter.builder("payments.expired")
+            .description("Payments moved from PENDING to EXPIRED by the expiration job")
+            .register(registry);
     }
 
     @Transactional
@@ -50,6 +57,7 @@ public class PaymentExpirer {
             .param("limit", properties.batchSize())
             .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
             .update();
+        expiredPayments.increment(expired);
         if (expired > 0) {
             log.info("Expired {} payments pending for more than {}", expired, properties.pendingTimeout());
         }

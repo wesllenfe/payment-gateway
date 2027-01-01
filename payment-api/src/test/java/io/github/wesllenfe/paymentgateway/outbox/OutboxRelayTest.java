@@ -20,6 +20,7 @@ import javax.sql.DataSource;
 
 import io.github.wesllenfe.paymentgateway.HttpIntegrationTest;
 import io.github.wesllenfe.paymentgateway.KafkaTestSupport;
+import io.github.wesllenfe.paymentgateway.PrometheusScrape;
 import io.github.wesllenfe.paymentgateway.SharedContainers;
 import io.github.wesllenfe.paymentgateway.events.Topics;
 
@@ -124,6 +125,27 @@ class OutboxRelayTest extends HttpIntegrationTest {
             .filter(r -> paymentIds.contains(UUID.fromString(r.key())))
             .collect(Collectors.groupingBy(ConsumerRecord::key, Collectors.counting()));
         assertThat(perKey).hasSize(paymentIds.size()).allSatisfy((key, count) -> assertThat(count).isEqualTo(1));
+    }
+
+    @Test
+    void outboxGaugesReportPendingEventsUntilTheyArePublished() {
+        TestMerchant merchant = createMerchant();
+        createPayment(merchant);
+        createPayment(merchant);
+
+        PrometheusScrape pending = scrape();
+        assertThat(pending.valueOrZero("payments_outbox_pending", Map.of())).isEqualTo(2);
+        assertThat(pending.valueOrZero("payments_outbox_oldest_pending_age_seconds", Map.of())).isGreaterThan(0);
+
+        relay.relay();
+
+        PrometheusScrape published = scrape();
+        assertThat(published.valueOrZero("payments_outbox_pending", Map.of())).isZero();
+        assertThat(published.valueOrZero("payments_outbox_oldest_pending_age_seconds", Map.of())).isZero();
+    }
+
+    private PrometheusScrape scrape() {
+        return new PrometheusScrape(send(request("/actuator/prometheus").GET().build()).body());
     }
 
     private List<ConsumerRecord<String, String>> readUntil(String topic, List<UUID> keys) {

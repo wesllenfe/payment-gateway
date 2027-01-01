@@ -5,8 +5,9 @@ import io.github.wesllenfe.riskservice.events.Topics;
 import io.github.wesllenfe.riskservice.rules.CompositeRiskEvaluator;
 import io.github.wesllenfe.riskservice.rules.RiskEvaluator;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.apache.kafka.clients.admin.NewTopic;
-import org.apache.kafka.common.TopicPartition;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,9 +40,9 @@ public class KafkaConfig {
     }
 
     @Bean
-    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<Object, Object> template, RiskServiceProperties properties) {
-        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(template,
-            (record, exception) -> new TopicPartition(record.topic() + ".dlt", record.partition()));
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<Object, Object> template, RiskServiceProperties properties,
+                                          MeterRegistry registry) {
+        DeadLetterPublishingRecoverer recoverer = new CountingDeadLetterRecoverer(template, registry);
         ExponentialBackOff backOff = new ExponentialBackOff(
             properties.retry().initialInterval().toMillis(), properties.retry().multiplier());
         backOff.setMaxInterval(properties.retry().maxInterval().toMillis());

@@ -5,7 +5,8 @@ import java.time.Duration;
 import io.github.wesllenfe.paymentgateway.decision.UnknownPaymentException;
 import io.github.wesllenfe.paymentgateway.events.InvalidEventException;
 
-import org.apache.kafka.common.TopicPartition;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -22,9 +23,9 @@ import tools.jackson.core.JacksonException;
 public class KafkaConsumerConfig {
 
     @Bean
-    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<Object, Object> template, RetryProperties retry) {
-        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(template,
-            (record, exception) -> new TopicPartition(record.topic() + ".dlt", record.partition()));
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<Object, Object> template, RetryProperties retry,
+                                          MeterRegistry registry) {
+        DeadLetterPublishingRecoverer recoverer = new CountingDeadLetterRecoverer(template, registry);
         ExponentialBackOff backOff = new ExponentialBackOff(retry.initialInterval().toMillis(), retry.multiplier());
         backOff.setMaxInterval(retry.maxInterval().toMillis());
         backOff.setMaxElapsedTime(Long.MAX_VALUE);
