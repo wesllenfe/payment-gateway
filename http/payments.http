@@ -2,7 +2,7 @@
 @keyA = sk_local_merchantA_7Xq2mV9pL4rT8sW1nB6cZ3dF5gH0jK
 @keyB = sk_local_merchantB_9Rw4tY7uI2oP5aS8dF1gH3jK6lZ0xC
 
-### Create a payment (send twice: same response, Idempotent-Replayed: true)
+### Create a payment: 201 PENDING (send twice: same response, Idempotent-Replayed: true)
 POST {{baseUrl}}/payments
 Authorization: Bearer {{keyA}}
 Idempotency-Key: order-1001
@@ -18,7 +18,11 @@ Content-Type: application/json
 
 {"amountInCents": 9900, "currency": "BRL"}
 
-### Declined by risk: 201 with status DECLINED
+### Get the current status (APPROVED once risk-service has decided); replace <id>
+GET {{baseUrl}}/payments/<id>
+Authorization: Bearer {{keyA}}
+
+### Above the limit: 201 PENDING, then DECLINED on GET
 POST {{baseUrl}}/payments
 Authorization: Bearer {{keyA}}
 Idempotency-Key: order-1002

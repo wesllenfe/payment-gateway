@@ -1,4 +1,4 @@
-# Modelo de dados (fase 1)
+# Modelo de dados (fases 1 e 2)
 
 Toda data é `TIMESTAMPTZ` em UTC, com precisão de microssegundos. O `Instant` do Java é
 truncado para microssegundos antes de gravar, para o cursor de paginação bater exatamente
@@ -25,6 +25,9 @@ com o que está no banco.
 
 Índice `(merchant_id, created_at DESC, id DESC)`: atende a listagem por cursor de uma loja
 sem ordenar em memória. O `id` desempata pagamentos criados no mesmo microssegundo.
+
+Índice parcial `(created_at) WHERE status = 'PENDING'` (fase 2): atende o job de expiração e
+só contém os pagamentos ainda pendentes.
 
 ## payment_events
 | Coluna | Tipo | Regra |
@@ -56,8 +59,36 @@ PK `(merchant_id, idempotency_key)`: é o `UNIQUE` que serializa as requisiçõe
 - **Sem coluna de estado:** ver ADR-0001. O `CHECK` exige `response_status` e
   `response_body` juntos, os dois nulos ou os dois preenchidos.
 
+## outbox_events (fase 2)
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `position` | `BIGINT` identity | PK, ordem de publicação |
+| `event_id` | `UUID` | `UNIQUE`, o `eventId` do evento |
+| `aggregate_id` | `UUID` | ID do pagamento, usado como chave da mensagem |
+| `topic` | `TEXT` | tópico de destino |
+| `payload` | `JSON` | o evento exatamente como é publicado |
+| `created_at` | `TIMESTAMPTZ` | obrigatório |
+| `sent_at` | `TIMESTAMPTZ` | `NULL` até o broker confirmar |
+
+Gravado na mesma transação do pagamento (ADR-0005). Índice parcial `(position) WHERE sent_at
+IS NULL`: o job só percorre o que falta publicar. Não há limpeza nesta fase.
+
+## processed_events (fase 2)
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `event_id` | `UUID` | PK, o `eventId` da decisão de risco |
+| `payment_id` | `UUID` | FK `payments` |
+| `outcome` | `TEXT` | `APPLIED` ou `IGNORED_NOT_PENDING` |
+| `processed_at` | `TIMESTAMPTZ` | obrigatório |
+
+Gravado na mesma transação da mudança de status (ADR-0006). Uma decisão repetida encontra o
+`event_id` e é descartada. Uma decisão atrasada fica registrada como `IGNORED_NOT_PENDING`.
+Não há limpeza nesta fase.
+
 ## Regras que o banco garante
 - Uma chave por loja: PK de `idempotency_keys`.
 - Estado final não muda: todo `UPDATE` de status usa `WHERE status = 'PENDING'`, e a
   aplicação exige exatamente uma linha afetada.
 - Valor positivo, moeda em 3 letras e status válido: `CHECK`.
+- Um evento de decisão é aplicado no máximo uma vez: PK de `processed_events`.
+- Um evento do outbox existe só se o pagamento foi confirmado: mesma transação.
