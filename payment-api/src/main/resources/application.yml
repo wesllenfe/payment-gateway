@@ -68,6 +68,8 @@ management:
       otlp:
         enabled: ${TRACING_EXPORT_ENABLED:false}
   opentelemetry:
+    resource-attributes:
+      service.name: payment-api
     tracing:
       export:
         otlp:
@@ -81,3 +83,10 @@ management:
       percentiles-histogram:
         http.server.requests: true
         payments.decision.latency: true
+      slo:
+        http.server.requests: 500ms
+        payments.decision.latency: 1s,5s
+      minimum-expected-value:
+        payments.decision.latency: 5ms
+      maximum-expected-value:
+        payments.decision.latency: 5m

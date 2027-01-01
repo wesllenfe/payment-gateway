@@ -41,6 +41,8 @@ management:
       otlp:
         enabled: ${TRACING_EXPORT_ENABLED:false}
   opentelemetry:
+    resource-attributes:
+      service.name: risk-service
     tracing:
       export:
         otlp:
