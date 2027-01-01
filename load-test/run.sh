@@ -18,7 +18,7 @@ ROOT=$(absolute "$(dirname "${BASH_SOURCE[0]}")/..")
 PROJECT=${COMPOSE_PROJECT:-pg-load}
 K6_BIN=${K6_BIN:-k6}
 JAVA_BIN=${JAVA_BIN:-java}
-JVM_FLAGS=${JVM_FLAGS:--Xms1g -Xmx1g -XX:+UseG1GC}
+JVM_FLAGS=${JVM_FLAGS:--Xms512m -Xmx512m -XX:+UseG1GC}
 SAMPLING=${TRACING_SAMPLING_PROBABILITY:-0.1}
 WARMUP_RATE=${WARMUP_RATE:-5}
 WARMUP_DURATION=${WARMUP_DURATION:-60s}
@@ -50,7 +50,22 @@ log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 now_ms() { python -c 'import time; print(int(time.time() * 1000))'; }
 
 PIDS=()
+SAMPLER=""
+start_memory_sampler() {
+  command -v powershell.exe > /dev/null 2>&1 || return 0
+  powershell.exe -NoProfile -Command '
+    "time_ms,free_ram_mb,vmmem_mb,java_mb,k6_mb"
+    while ($true) {
+      $os = Get-CimInstance Win32_OperatingSystem
+      $sum = { param($n) [math]::Round(((Get-Process -Name $n -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum) / 1MB) }
+      "{0},{1:F0},{2},{3},{4}" -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), ($os.FreePhysicalMemory / 1KB), (& $sum "vmmemWSL"), (& $sum "java"), (& $sum "k6")
+      Start-Sleep -Seconds 5
+    }' > "$OUT/memory.csv" 2>/dev/null &
+  SAMPLER=$!
+}
 stop_services() {
+  [ -n "$SAMPLER" ] && kill "$SAMPLER" 2>/dev/null || true
+  SAMPLER=""
   for pid in "${PIDS[@]:-}"; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   done
@@ -93,7 +108,8 @@ bash "$ROOT/load-test/environment.sh" > "$OUT/environment.txt" 2>&1 || true
 log "recreating postgres and kafka"
 compose rm -sfv postgres kafka > /dev/null 2>&1 || true
 docker volume rm "${PROJECT}_postgres-data" > /dev/null 2>&1 || true
-compose up -d --wait postgres kafka tempo prometheus grafana > "$OUT/compose.log" 2>&1
+compose stop grafana > /dev/null 2>&1 || true
+compose up -d --wait postgres kafka tempo prometheus > "$OUT/compose.log" 2>&1
 docker exec "$PROJECT-postgres-1" sh -c 'pg_test_fsync -s 1 -f /var/lib/postgresql/fsync.test; rm -f /var/lib/postgresql/fsync.test' \
   > "$OUT/pg-test-fsync.txt" 2>&1 || true
 log "fdatasync in the PostgreSQL container: $(grep -m1 -E "^\s+fdatasync" "$OUT/pg-test-fsync.txt" | xargs)"
@@ -116,6 +132,7 @@ done
 curl -sf http://localhost:8080/actuator/health > /dev/null || { log "payment-api did not start"; exit 1; }
 curl -sf http://localhost:8081/actuator/health > /dev/null || { log "risk-service did not start"; exit 1; }
 log "services up"
+start_memory_sampler
 
 pending_work() {
   psql_at "SELECT (SELECT count(*) FROM payments WHERE status = 'PENDING') + (SELECT count(*) FROM outbox_events WHERE sent_at IS NULL)"

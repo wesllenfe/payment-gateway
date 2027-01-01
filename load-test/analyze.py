@@ -200,6 +200,13 @@ def analyze_run(run):
         "k6_exit_code": timing.get("k6_exit_code"),
         "buckets": rows,
     }
+    memory = run / "memory.csv"
+    if memory.exists():
+        samples = [r for r in csv.DictReader(memory.open(encoding="utf-8-sig")) if r.get("free_ram_mb")]
+        if samples:
+            summary["min_free_ram_mb"] = min(int(float(r["free_ram_mb"])) for r in samples)
+            summary["max_vmmem_mb"] = max(int(float(r["vmmem_mb"] or 0)) for r in samples)
+            summary["max_java_mb"] = max(int(float(r["java_mb"] or 0)) for r in samples)
     same_key = same_key_outcomes(run)
     if same_key is not None:
         summary["same_key_outcomes"] = same_key
@@ -226,6 +233,11 @@ def fmt(value, digits=0):
     return f"{value:.{digits}f}"
 
 
+def first(summary, criterion):
+    value = summary.get("first_sustained_violation_by_criterion", {}).get(criterion)
+    return "-" if value is None else f"{fmt(value)}/s"
+
+
 def spread(values, digits=0):
     values = [v for v in values if v is not None]
     if not values:
@@ -243,8 +255,9 @@ def report(session):
         groups[(s["scenario"], s["variant"])].append(s)
 
     print("| Rodada | Cenário | Versão | Req. | Taxa obtida/s | p50 POST | p95 POST | p99 POST | Falhas | "
-          "p95 decisão (só decididos) | EXPIRED | dropped | Degradou em | Critério | Vale como limite |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+          "p95 decisão (só decididos) | EXPIRED | dropped | Degradou em | Critério | 1º estouro: POST / falhas / decisão | "
+          "Vale como limite | RAM livre mín. |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for s in summaries:
         d = s["degradation"]
         print(f"| {s['run']} | {s['scenario']} | {s['variant']} | {s['requests']} | {fmt(s['achieved_rate'], 1)} | "
@@ -252,7 +265,8 @@ def report(session):
               f"{fmt(100 * s['failure_rate'], 2)}% | {fmt(s['decision_ms_decided_only']['p95'])} ms | "
               f"{s['final_status_counts'].get('EXPIRED', 0)} | {fmt(s['dropped_iterations'])} | "
               f"{'-' if d is None else fmt(d['target_rate']) + '/s'} | {'-' if d is None else ', '.join(d['criteria'])} | "
-              f"{'sim' if s['valid_as_system_limit'] else 'não'} |")
+              f"{first(s, 'post_p95')} / {first(s, 'failures')} / {first(s, 'decision_p95')} | "
+              f"{'sim' if s['valid_as_system_limit'] else 'não'} | {s.get('min_free_ram_mb', '-')} MB |")
     print()
     print("| Cenário | Versão | Rodadas | Degradou em (req/s alvo) | p95 POST | p99 POST | Falhas | p95 decisão |")
     print("|---|---|---|---|---|---|---|---|")
