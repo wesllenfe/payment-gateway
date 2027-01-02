@@ -68,6 +68,18 @@ public final class KafkaTestSupport {
         }
     }
 
+    public static void sendAll(KafkaContainer kafka, String topic, List<Map.Entry<String, String>> keyedValues) {
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class))) {
+            for (Map.Entry<String, String> keyedValue : keyedValues) {
+                producer.send(new ProducerRecord<>(topic, keyedValue.getKey(), keyedValue.getValue()));
+            }
+            producer.flush();
+        }
+    }
+
     public static String header(ConsumerRecord<String, String> record, String name) {
         var header = record.headers().lastHeader(name);
         return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);

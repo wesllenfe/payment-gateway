@@ -34,10 +34,15 @@ public class TraceContext {
     }
 
     public <T> T inChildSpan(String traceParent, String name, Supplier<T> work) {
+        return inChildSpan(traceParent, name, null, work);
+    }
+
+    public <T> T inChildSpan(String traceParent, String name, Span.Kind kind, Supplier<T> work) {
         if (traceParent == null) {
             return work.get();
         }
-        Span span = propagator.extract(Map.of(TRACE_PARENT, traceParent), Map::get).name(name).start();
+        Span.Builder builder = propagator.extract(Map.of(TRACE_PARENT, traceParent), Map::get).name(name);
+        Span span = (kind == null ? builder : builder.kind(kind)).start();
         try (Tracer.SpanInScope scope = tracer.withSpan(span)) {
             return work.get();
         } catch (RuntimeException e) {

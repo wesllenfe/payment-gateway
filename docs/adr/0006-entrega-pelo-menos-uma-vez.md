@@ -44,3 +44,27 @@ vezes.
 - Enquanto um erro passageiro persiste, a partição afetada para de andar, e isso é
   intencional. Se o problema durar mais de 5 minutos, os pagamentos expiram (ADR-0004).
 - `processed_events` cresce sem limpeza nesta fase.
+
+## Atualização (fase 5): decisões comitadas em lote
+
+A medição da fase 5 mostrou que o consumidor de decisões é a primeira fila a atrasar: ele faz um
+commit no PostgreSQL por decisão, e cada commit espera um fsync do WAL (cerca de 100 a 150 ms no
+HD de 5400 rpm usado). Por isso, a payment-api passou a poder comitar as decisões em lote, ligado
+por `payment-gateway.kafka.decisions.batch-size` (0, o padrão, mantém um commit por decisão).
+
+- Com lote, o listener recebe até `batch-size` mensagens por poll e aplica todas numa única
+  transação. O offset é confirmado por lote (`AckMode.BATCH`), depois do commit.
+- As barreiras continuam as mesmas, por mensagem: o ID em `processed_events` e o
+  `WHERE status = 'PENDING'`. Um evento repetido dentro do lote é ignorado; uma decisão para
+  pagamento `EXPIRED` é ignorada e registrada.
+- Se o lote falha, a transação inteira é desfeita e as mensagens são processadas uma a uma, cada
+  uma na sua transação. Uma mensagem inválida vai para o `.dlt` sem desfazer as válidas; um erro
+  passageiro é tentado de novo a partir da mensagem que falhou.
+- Métricas e tempo até a decisão só são registrados depois do commit, para que um lote desfeito
+  e reprocessado não conte as decisões duas vezes. `payments.decisions.per.commit` registra
+  quantas decisões cada commit levou, nos dois modos.
+- Nada mais mudou: mesmas partições, threads e pool de conexões.
+
+Consequência: um lote que falha custa uma transação a mais, e uma mensagem inválida faz o lote
+todo ser refeito uma a uma. O ganho medido está em `docs/desempenho.md`; ele depende do custo do
+fsync e pode ser outro num SSD.

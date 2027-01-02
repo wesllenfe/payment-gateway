@@ -20,7 +20,7 @@ spring:
     template:
       observation-enabled: true
     listener:
-      observation-enabled: true
+      observation-enabled: false
       ack-mode: record
       concurrency: 3
     producer:
@@ -40,6 +40,8 @@ spring:
 
 payment-gateway:
   kafka:
+    decisions:
+      batch-size: 0
     retry:
       initial-interval: 500ms
       multiplier: 2.0

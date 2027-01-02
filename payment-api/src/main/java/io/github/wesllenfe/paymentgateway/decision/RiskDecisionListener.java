@@ -1,43 +1,26 @@
 package io.github.wesllenfe.paymentgateway.decision;
 
-import io.github.wesllenfe.paymentgateway.events.InvalidEventException;
-import io.github.wesllenfe.paymentgateway.events.RiskDecisionEvent;
 import io.github.wesllenfe.paymentgateway.events.Topics;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
-
 @Component
+@ConditionalOnExpression("${payment-gateway.kafka.decisions.batch-size:0} == 0")
 class RiskDecisionListener {
 
     private final RiskDecisionHandler handler;
-    private final JsonMapper jsonMapper;
+    private final RiskDecisionParser parser;
 
-    RiskDecisionListener(RiskDecisionHandler handler, JsonMapper jsonMapper) {
+    RiskDecisionListener(RiskDecisionHandler handler, RiskDecisionParser parser) {
         this.handler = handler;
-        this.jsonMapper = jsonMapper;
+        this.parser = parser;
     }
 
     @KafkaListener(topics = Topics.RISK_DECISIONS)
     void onRiskDecision(ConsumerRecord<String, String> record) {
-        handler.handle(parse(record));
-    }
-
-    private RiskDecisionEvent parse(ConsumerRecord<String, String> record) {
-        if (record.value() == null) {
-            throw new InvalidEventException("RiskDecision message has no value");
-        }
-        RiskDecisionEvent decision;
-        try {
-            decision = jsonMapper.readValue(record.value(), RiskDecisionEvent.class);
-        } catch (JacksonException e) {
-            throw new InvalidEventException("RiskDecision is not valid JSON", e);
-        }
-        decision.validate(record.key());
-        return decision;
+        handler.handle(parser.traced(record));
     }
 }
