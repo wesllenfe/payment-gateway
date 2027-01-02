@@ -221,6 +221,9 @@ export_series process_cpu "process_cpu_usage"
 export_series system_cpu "max(system_cpu_usage)"
 export_series gc_pause_rate "sum by (job) (rate(jvm_gc_pause_seconds_sum[15s]))"
 export_series tomcat_threads_busy "tomcat_threads_busy_threads"
+export_series decisions_per_commit_sum "payments_decisions_per_commit_sum"
+export_series decisions_per_commit_count "payments_decisions_per_commit_count"
+export_series decisions_per_commit_max "payments_decisions_per_commit_max"
 
 stop_services
 sleep 2

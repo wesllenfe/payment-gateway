@@ -200,6 +200,8 @@ def analyze_run(run):
         "k6_exit_code": timing.get("k6_exit_code"),
         "buckets": rows,
     }
+    summary["decisions_per_commit"] = decisions_per_commit(run)
+    summary["steps"] = steps(config, rows_by_step(buckets, origin, config, end_ms)) if config["scenario"] == "ramping" else None
     memory = run / "memory.csv"
     if memory.exists():
         samples = [r for r in csv.DictReader(memory.open(encoding="utf-8-sig")) if r.get("free_ram_mb")]
@@ -213,6 +215,49 @@ def analyze_run(run):
         summary["idempotency"] = (run / "db-idempotency.csv").read_text(encoding="utf-8").strip()
     (run / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
+
+
+def decisions_per_commit(run):
+    def values(name):
+        path = run / "prometheus" / f"{name}.json"
+        if not path.exists():
+            return []
+        result = json.loads(path.read_text(encoding="utf-8"))["data"]["result"]
+        return [float(v) for r in result for _, v in r["values"] if v != "NaN"]
+    sums, counts, maxima = values("decisions_per_commit_sum"), values("decisions_per_commit_count"), values("decisions_per_commit_max")
+    if not sums or not counts or counts[-1] == counts[0]:
+        return None
+    return {"commits": counts[-1] - counts[0], "mean": (sums[-1] - sums[0]) / (counts[-1] - counts[0]),
+            "max": max(maxima) if maxima else None}
+
+
+def rows_by_step(buckets, origin, config, end_ms):
+    length_ms = int(float(config.get("k6_STEP_SECONDS", 60)) * 1000)
+    grouped = defaultdict(lambda: {"durations": [], "decision_ms": []})
+    for index, b in buckets.items():
+        offset = index * BUCKET_MS
+        if offset < 0 or origin + offset >= end_ms:
+            continue
+        step = grouped[offset // length_ms]
+        step["durations"].extend(b["durations"])
+        step["decision_ms"].extend(b["decision_ms"])
+    return grouped
+
+
+def steps(config, grouped):
+    start, step_rate = float(config["k6_START_RATE"]), float(config["k6_STEP_RATE"])
+    result = []
+    for step in sorted(grouped):
+        g = grouped[step]
+        decision = [d for d in g["decision_ms"] if not math.isinf(d)]
+        result.append({
+            "target_rate": start + step * step_rate,
+            "post_p95_ms": percentile(g["durations"], 95),
+            "decision_p50_ms": percentile(decision, 50),
+            "decision_p95_ms": None if not g["decision_ms"] else (
+                "inf" if math.isinf(percentile(g["decision_ms"], 95)) else percentile(g["decision_ms"], 95)),
+        })
+    return result
 
 
 def same_key_outcomes(run):
@@ -278,6 +323,8 @@ def report(session):
               f"{spread([r['post_ms']['p95'] for r in runs])} ms | {spread([r['post_ms']['p99'] for r in runs])} ms | "
               f"{spread([100 * r['failure_rate'] for r in runs], 2)}% | "
               f"{spread([r['decision_ms_decided_only']['p95'] for r in runs])} ms |")
+    compare(groups)
+    low_load(summaries)
     same_key = [s for s in summaries if "same_key_outcomes" in s]
     if same_key:
         print()
@@ -289,6 +336,63 @@ def report(session):
                   f"{o.get('conflict_409', 0)} | {o.get('mismatch_422', 0)} | {o.get('server_error', 0)} | "
                   f"{o.get('timeout', 0)} | {o.get('connection_error', 0)} | {o.get('other', 0)} | "
                   f"{s['idempotency'].replace(',', ' / ')} |")
+
+
+def verdict(before, after, lower_is_better=True):
+    before, after = [v for v in before if v is not None], [v for v in after if v is not None]
+    if not before or not after:
+        return "sem dados"
+    if max(after) < min(before):
+        return "melhora" if lower_is_better else "piora"
+    if min(after) > max(before):
+        return "piora" if lower_is_better else "melhora"
+    return "dentro da variação"
+
+
+def compare(groups):
+    variants = sorted({variant for _, variant in groups})
+    if "baseline" not in variants or len(variants) < 2:
+        return
+    print()
+    print("Comparação: só é melhora ou piora quando as faixas (mín. a máx.) das rodadas não se sobrepõem.")
+    print()
+    print("| Cenário | Métrica | baseline | mudança | Veredito |")
+    print("|---|---|---|---|---|")
+    for scenario in sorted({s for s, _ in groups}):
+        base = groups.get((scenario, "baseline"), [])
+        for variant in [v for v in variants if v != "baseline"]:
+            other = groups.get((scenario, variant), [])
+            if not base or not other:
+                continue
+            metrics = [
+                ("p95 POST (ms)", lambda r: r["post_ms"]["p95"], True),
+                ("p95 decisão, só decididos (ms)", lambda r: r["decision_ms_decided_only"]["p95"], True),
+                ("falhas (%)", lambda r: 100 * r["failure_rate"], True),
+                ("EXPIRED", lambda r: r["final_status_counts"].get("EXPIRED", 0), True),
+            ]
+            if scenario == "ramping":
+                metrics.insert(0, ("degradou em (req/s)", lambda r: r["degradation"]["target_rate"] if r["degradation"] else None, False))
+                metrics.insert(1, ("1º estouro da decisão (req/s)", lambda r: r["first_sustained_violation_by_criterion"].get("decision_p95"), False))
+            for name, get, lower in metrics:
+                b, o = [get(r) for r in base], [get(r) for r in other]
+                print(f"| {scenario} ({variant}) | {name} | {spread(b)} | {spread(o)} | {verdict(b, o, lower)} |")
+
+
+def low_load(summaries):
+    ramps = [s for s in summaries if s.get("steps")]
+    if not ramps:
+        return
+    print()
+    print("Carga baixa na carga crescente (mediana das rodadas; mín. a máx.):")
+    print()
+    print("| req/s | Versão | p95 POST | p50 decisão | p95 decisão |")
+    print("|---|---|---|---|---|")
+    for rate in (1, 2, 3, 4, 5, 6):
+        for variant in sorted({s["variant"] for s in ramps}):
+            rows = [st for s in ramps if s["variant"] == variant for st in s["steps"] if st["target_rate"] == rate]
+            numeric = lambda key: [r[key] for r in rows if isinstance(r[key], (int, float))]
+            print(f"| {rate} | {variant} | {spread(numeric('post_p95_ms'))} ms | {spread(numeric('decision_p50_ms'))} ms | "
+                  f"{spread(numeric('decision_p95_ms'))} ms |")
 
 
 def main():
