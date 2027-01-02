@@ -10,24 +10,22 @@ Este repositório cobre as **fases 1 e 2**:
 
 ## Arquitetura
 
-```
-loja ──POST──► payment-api ──(mesma transação)──► payments + outbox_events (PostgreSQL)
-                    │                                        │
-                    │                                 job do outbox
-                    │                                        ▼
-                    │                          Kafka: payments.created.v1
-                    │                                        │
-                    │                                        ▼
-                    │                               risk-service (sem banco)
-                    │                                        │
-                    ▼                                        ▼
-        GET /payments/{id} ◄── status ◄── payment-api ◄── Kafka: risk.decisions.v1
-```
+![Caminho do pagamento: loja, payment-api, PostgreSQL, Kafka e risk-service](docs/img/arquitetura.svg)
 
 - `payment-api`: HTTP, idempotência, outbox, consumo das decisões e expiração.
 - `risk-service`: consome o pagamento criado, aplica as regras e publica a decisão.
 - Neste volume, **um monólito bastaria**. A separação existe para estudar falhas parciais
   ([ADR-0004](docs/adr/0004-risco-em-servico-separado-via-kafka.md)).
+
+### Estados do pagamento
+
+![PENDING pode ir para APPROVED, DECLINED ou EXPIRED, que são finais](docs/img/estados.svg)
+
+### Requisições simultâneas com a mesma chave
+
+![A primeira requisição cria o pagamento e as outras recebem a mesma resposta](docs/img/idempotencia.svg)
+
+Detalhes e alternativas descartadas no [ADR-0001](docs/adr/0001-idempotencia-concorrente.md).
 
 ## Stack
 
